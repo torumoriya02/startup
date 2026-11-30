@@ -60,3 +60,14 @@ I successfully deployed Simon CSS to my AWS server.
 - Hash passwords with BCrypt when creating accounts and use BCrypt comparison during login. Account ownership determines which bookings, messages, and profile data a session can access.
 - Messages polls Express for conversation updates, including automatic replies. In-memory data lasts until the Express process restarts.
 - Keep network failures, empty results, and successful actions distinct in the UI. For example, a failed sitter fetch shows an error instead of an empty search result.
+
+## Startup DB
+
+- Connected NearbySitter to MongoDB Atlas.
+- Created database.js to manage database operations.
+- Replaced temporary arrays with MongoDB storage.
+- Implemented persistent storage for users, messages, bookings, and profiles.
+- Used BCrypt to securely hash passwords.
+- Protected database credentials using .gitignore.
+- Resolved a MongoDB connection error.
+- Learned how to use findOne(), insertOne(), and updateOne().
