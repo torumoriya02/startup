@@ -71,3 +71,10 @@ I successfully deployed Simon CSS to my AWS server.
 - Protected database credentials using .gitignore.
 - Resolved a MongoDB connection error.
 - Learned how to use findOne(), insertOne(), and updateOne().
+
+## WebSocket Chat
+
+- Learned how WebSocket enables real-time communication.
+- Tested chat messages between multiple browsers.
+- Learned how ping and pong check active connections.
+- Inspected WebSocket messages using Chrome DevTools.
