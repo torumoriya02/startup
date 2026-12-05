@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 export default function Messages() {
   const [sitters, setSitters] = useState([]);
@@ -9,7 +9,8 @@ export default function Messages() {
   const [loadError, setLoadError] = useState('');
   const [messageError, setMessageError] = useState('');
   const [sendError, setSendError] = useState('');
-  const [sending, setSending] = useState(false);
+  const socketRef = useRef(null);
+  const [connected, setConnected] = useState(false);
   const selectedSitter = sitters.find((sitter) => sitter.id === selectedId) ?? sitters[0];
 
   useEffect(() => {
@@ -27,12 +28,11 @@ export default function Messages() {
       }
     }
 
-    let timeout;
     async function loadMessages() {
       try {
         const response = await fetch('/api/messages', { signal: controller.signal });
         if (response.status === 401) {
-          setMessageError('Your session expired. Log in again to see your messages.');
+          setMessageError('Your session expired.');
           return;
         }
         if (!response.ok) throw new Error();
@@ -41,50 +41,83 @@ export default function Messages() {
           const knownIds = new Set(history.map((item) => item.id));
           return [...history, ...previous.filter((item) => !knownIds.has(item.id))];
         });
-        setMessageError('');
       } catch {
         if (!controller.signal.aborted) setMessageError('Unable to load messages.');
       }
 
-      if (!controller.signal.aborted) timeout = setTimeout(loadMessages, 3000);
     }
 
     loadSitters();
-    loadMessages();
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    socketRef.current = socket;
+
+    socket.onopen = () => {
+      if (controller.signal.aborted) return;
+      setConnected(true);
+      setMessageError('');
+      loadMessages();
+    };
+
+    socket.onmessage = (event) => {
+      if (controller.signal.aborted) return;
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === 'message') {
+          const incoming = data.message;
+          setMessages((previous) =>
+            previous.some((item) => item.id === incoming.id)
+              ? previous
+              : [...previous, incoming]
+          );
+        }
+        if (data.type === 'error') setSendError(data.text);
+      } catch {
+        setMessageError('Invalid WebSocket message.');
+      }
+    };
+
+    socket.onerror = () => {
+      if (controller.signal.aborted) return;
+      setConnected(false);
+      setMessageError('WebSocket connection failed.');
+    };
+
+    socket.onclose = () => {
+      if (controller.signal.aborted) return;
+      setConnected(false);
+      setMessageError('Disconnected. Refresh the page to reconnect.');
+    };
+
     return () => {
       controller.abort();
-      clearTimeout(timeout);
+      socket.onopen = null;
+      socket.onmessage = null;
+      socket.onerror = null;
+      socket.onclose = null;
+      socket.close();
+      socketRef.current = null;
     };
   }, []);
 
-  async function handleSend(event) {
+  function handleSend(event) {
     event.preventDefault();
     const text = message.trim();
-    if (!selectedSitter || !text || sending) return;
+    if (!selectedSitter || !text) return;
 
-    setSending(true);
+    const socket = socketRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      setSendError('WebSocket is not connected.');
+      return;
+    }
+
     setSendError('');
     try {
-      const response = await fetch('/api/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sitterId: selectedSitter.id, text }),
-      });
-      if (response.status === 401) {
-        setSendError('Your session expired. Log in again to send messages.');
-        return;
-      }
-      if (!response.ok) throw new Error();
-
-      const sent = await response.json();
-      setMessages((previous) =>
-        previous.some((item) => item.id === sent.id) ? previous : [...previous, sent]
-      );
+      socket.send(JSON.stringify({ type: 'message', sitterId: selectedSitter.id, text }));
       setMessage('');
     } catch {
-      setSendError('Unable to send your message. Please try again.');
-    } finally {
-      setSending(false);
+      setSendError('Unable to send your message.');
     }
   }
 
@@ -141,8 +174,8 @@ export default function Messages() {
                 {selectedSitter?.name}
               </h5>
 
-              <small className="text-muted">
-                Demo conversation
+              <small role="status" className={connected ? 'text-success' : 'text-danger'}>
+                {connected ? 'WebSocket connected' : 'WebSocket disconnected'}
               </small>
             </div>
 
@@ -203,7 +236,7 @@ export default function Messages() {
                   placeholder="Type a message..."
                   aria-label="Message"
                   value={message}
-                  disabled={sending}
+                  disabled={!connected}
                   onChange={(event) =>
                     setMessage(event.target.value)
                   }
@@ -212,9 +245,9 @@ export default function Messages() {
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={sending || !message.trim()}
+                  disabled={!connected || !message.trim()}
                 >
-                  {sending ? 'Sending…' : 'Send'}
+                  Send
                 </button>
               </form>
             </div>
@@ -224,7 +257,8 @@ export default function Messages() {
       </div>
 
       <p className="placeholder-note mt-3">
-        Messages and automatic replies are simulated.
+        Messages are delivered in real time using WebSocket
+        {' '}and stored in MongoDB. Babysitter replies are simulated.
       </p>
     </main>
   );

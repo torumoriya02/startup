@@ -3,10 +3,14 @@ const cookieParser = require('cookie-parser');
 const bcrypt = require('bcryptjs');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
+const http = require('node:http');
+const createPeerProxy = require('./peerProxy.js');
 
 const DB = require('./database.js');
 
 const app = express();
+const httpServer = http.createServer(app);
+const peerProxy = createPeerProxy(httpServer);
 
 const port = process.argv.length > 2
   ? Number(process.argv[2])
@@ -385,10 +389,11 @@ async function startServer() {
   try {
     await DB.connectDatabase(initialSitters);
 
-    app.listen(port, () => {
+    httpServer.listen(port, () => {
       console.log(
         `NearbySitter service listening on port ${port}`
       );
+      console.log('WebSocket server is ready');
     });
   } catch (error) {
     console.error(
